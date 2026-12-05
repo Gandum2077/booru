@@ -80,10 +80,10 @@ export default class SearchResults extends Array<Post> {
    * @return {Promise<SearchResults>}
    */
   public nextPage(): Promise<SearchResults> {
-    const opts: SearchParameters = this.options
-    opts.page = this.page + 1
-
-    return this.booru.search(this.tags, opts)
+    return this.booru.search(this.tags, {
+      ...this.options,
+      page: this.page + 1,
+    })
   }
 
   /**

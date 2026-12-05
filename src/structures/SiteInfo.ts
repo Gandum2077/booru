@@ -16,7 +16,7 @@ export default interface SiteInfo {
   /** The type of this site (json/xml/derpi) */
   type: 'json' | 'xml' | 'derpi'
   /** The type of post count this site uses, if any */
-  postCountType: 'json' | 'xml' | 'derpi'
+  postCountType: 'json' | 'xml' | 'derpi' | 'e621'
   /** The aliases of this site */
   aliases: string[]
   /** If this site serves NSFW posts or not */
@@ -25,6 +25,10 @@ export default interface SiteInfo {
   api: SiteApi
   /** The url query param to paginate on the site */
   paginate?: string
+  /** The first page accepted by the site's API */
+  firstPage?: 0 | 1
+  /** Whether the site uses single-letter rating metatags */
+  shortRatingTags?: boolean
   /** If the site supports `order:random` */
   random: boolean | string
   /** The url query param for tags */

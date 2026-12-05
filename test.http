@@ -1,0 +1,21 @@
+# curl baseline for the two Cloudflare challenge checks.
+# Use an empty cookie jar when running these with a REST client.
+# Check the HTTP status, Content-Type, and cf-mitigated response header.
+
+### e926.net
+GET https://e926.net/posts.json?tags=cat+rating%3Asafe&limit=1&page=1&login=Saints08242&api_key=qKgcNVEmnqmZf9FeRnAzr6bN
+Accept: application/json
+User-Agent: booru/2.9.0 (+https://github.com/AtoraSuunva/booru)
+Cookie: cf_clearance=CiNpzhIgNvDXdt108tmCASOU0nsp1mZL_Z0CfTmZH7oTlxcPQOYulA7WA23tmJBpjtVdFnV3a3OVbodZk1bUfWfvbGfptH5G6shjpej6SoWGRWAQvModxwzpcuH8i0GIJf9w1GYbQ9SQ3ExOvAqZssIQieGtve4U9-eyfsCPPjA9C5FEO65PclsMG2E9DtCG06CWcLX3e6bh_LqKDpnRrzTPEeiSc_ZY4iSmcLna6q5ZI5MXoKMLcb_FIMgLjf2GVyKZvMStSNbOqHYJJtwh4QThhqb0Nu2QEXIaCj2pLctQSFV41ZNfB5EfaM3CJtjnRI7i_iqSwcjHE932fy10KfJhESsgoUJ2qozHMlXE66v1OPnyO2xLXMpVf44imw86cDhKWH7G6bocDcD6gKwvLDa4AKaquqn5qrIruXR8mvuH1FeoRd_ndhZXBBg59f4htlKuRd3yIByQWjP51Q
+
+### e621.net
+GET https://e621.net/posts.json?tags=cat+rating%3Asafe&limit=1&page=1&login=Saints08242&api_key=qKgcNVEmnqmZf9FeRnAzr6bN
+Accept: application/json
+User-Agent: booru/2.9.0 (+https://github.com/AtoraSuunva/booru)
+#Cookie: cf_clearance=CiNpzhIgNvDXdt108tmCASOU0nsp1mZL_Z0CfTmZH7oTlxcPQOYulA7WA23tmJBpjtVdFnV3a3OVbodZk1bUfWfvbGfptH5G6shjpej6SoWGRWAQvModxwzpcuH8i0GIJf9w1GYbQ9SQ3ExOvAqZssIQieGtve4U9-eyfsCPPjA9C5FEO65PclsMG2E9DtCG06CWcLX3e6bh_LqKDpnRrzTPEeiSc_ZY4iSmcLna6q5ZI5MXoKMLcb_FIMgLjf2GVyKZvMStSNbOqHYJJtwh4QThhqb0Nu2QEXIaCj2pLctQSFV41ZNfB5EfaM3CJtjnRI7i_iqSwcjHE932fy10KfJhESsgoUJ2qozHMlXE66v1OPnyO2xLXMpVf44imw86cDhKWH7G6bocDcD6gKwvLDa4AKaquqn5qrIruXR8mvuH1FeoRd_ndhZXBBg59f4htlKuRd3yIByQWjP51Q
+
+### konachan.com
+GET https://konachan.net/post.json?tags=cat+rating%3Asafe&limit=1&page=1&username=Saints08242&api_key=9ysJfPDDNnhyuX2TdDBQQg
+Accept: application/json
+User-Agent: booru/2.9.0 (+https://github.com/AtoraSuunva/booru)
+### Cookie: __utmc=235754395; __utmz=235754395.1796374767.1.1.utmcsr=(direct)|utmccn=(direct)|utmcmd=(none); user_info=330709%3B20%3B0; user_id=330709; has_mail=0; comments_updated=0; block_reason=; resize_image=0; my_tags=; __utma=235754395.819215040.1796374767.1796376786.1796378756.3; __utmt=1; cf_clearance=CvQHM8r7fa82u_z_UCzI5ml1ug2Pe_AyqrNhYp30PRHD2BLpOZ6-C5hoaUONjMWIrMhUJuu1C5L7tn38SQsfFTxyXubMEh5FyCfIca9SVXjXNbjz6VK56IrJTrJRp3ivuP91KDKcDRrVDiPu2OWaTiD2lwJUv_74rKCchtPxSSwRSI8B4_G9pPwArAzsgIzLyq-AD45m0FhIPF1ShOtujVOg5Sy0vKzHdKJ-iN_Nt9cPi7e41B-5GpR1ObM1uVcKR--iNO5VfWahvqGFAQPFUsz6pi0B2jORNIit3uIw-ZyHrXZFSU-c2yA4KIbUWDNpKEbk3E3yB2KxK-oQu57hmnQO8kH31CQbX3eFSZBwF2pOCPQqJBusRhM-zRKyR4rcjSxtZfxGz9HmhEM5m-1du6VU9v8; session_konachan-com=LrhogLSYOedORL8hqZ38r5XMUaeX1Mife%2FGlanEpBKR3%2FWUJdzN4qsu4I%2F9R3uK70GMto55OkHLB186o1hqgYUl7pBDWzoXYrC2WFXNIgeDa7YzuxrQkg4DO67rhqnv%2FGjqrReCufx2OiH7rHdtNGSaTCig3A4GiN6Ojx2zC8IEWKzlux%2Fh2Eosg4nDV2Scd7XiOOVVzBqIdztSDOIwt2R7%2FkHZE78AfbjpktHyWB8n2kukBHoGaBrG%2FUGDDjrF2Wnxf%2B9ml5BgabU9r%2BUulYfxeF6bIowfXL0a5ZZSccSF8jhZqdVqBZO8uPT558w3So2AZq1rVUP74yVVrFkPZgKdOH7DyNQ%3D%3D--v0BCJ4aNdbpgu0yA--E4%2B5ZV6dI0lfuBUjjBjO0g%3D%3D; __utmb=235754395.2.10.1796378756

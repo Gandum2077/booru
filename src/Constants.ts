@@ -29,19 +29,17 @@ export type AnySite =
   | 'derpibooru.org'
   | 'realbooru.com'
 
-type gelTags = {
-  'rating:e': 'rating:explicit'
-  'rating:q': 'rating:questionable'
-  'rating:s': 'rating:safe'
+const longRatingTags = new Map([
+  ['rating:e', 'rating:explicit'],
+  ['rating:q', 'rating:questionable'],
+  ['rating:s', 'rating:safe'],
+])
 
-  [key: string]: string
-}
-
-const expandedTags: gelTags = {
-  'rating:e': 'rating:explicit',
-  'rating:q': 'rating:questionable',
-  'rating:s': 'rating:safe',
-}
+const shortRatingTags = new Map([
+  ['rating:explicit', 'rating:e'],
+  ['rating:questionable', 'rating:q'],
+  ['rating:safe', 'rating:s'],
+])
 
 /**
  * A map of site url/{@link SiteInfo}
@@ -74,13 +72,24 @@ export class BooruError extends Error {
 export const USER_AGENT = `booru/${packageJson.version} (+https://github.com/AtoraSuunva/booru)`
 
 /**
- * Expands tags based on a simple map, used for gelbooru/safebooru/etc compat :(
+ * Uses the site's rating metatag syntax.
  *
  * @private
- * @param {String[]} tags The tags to expand
  */
-function expandTags(tags: string[]): string[] {
-  return tags.map((v) => expandedTags[v.toLowerCase()] ?? v)
+function normalizeRatingTags(site: Site, tags: string[]): string[] {
+  const replacements = site.shortRatingTags ? shortRatingTags : longRatingTags
+  return tags.map((tag) => {
+    const rating = tag.toLowerCase()
+    if (
+      site.domain === 'gelbooru.com' &&
+      (rating === 'rating:s' ||
+        rating === 'rating:safe' ||
+        rating === 'rating:g')
+    ) {
+      return 'rating:general'
+    }
+    return replacements.get(rating) ?? tag
+  })
 }
 
 /**
@@ -103,9 +112,9 @@ export function searchURI(
 ): string {
   const query = querystring(
     {
-      [site.tagQuery]: expandTags(tags),
+      [site.tagQuery]: normalizeRatingTags(site, tags),
       limit,
-      [site.paginate]: page,
+      [site.paginate]: site.normalizePage(page),
       ...credentials,
     },
     {
@@ -135,7 +144,7 @@ export function postCountURI(
 ): string {
   const query = querystring(
     {
-      [site.tagQuery]: expandTags(tags),
+      [site.tagQuery]: normalizeRatingTags(site, tags),
       limit,
       ...credentials,
     },
@@ -155,7 +164,7 @@ export function tagListURI(
 ): string {
   const query = querystring({
     limit,
-    [site.paginate]: page,
+    [site.paginate]: site.normalizePage(page),
     ...credentials,
   })
 

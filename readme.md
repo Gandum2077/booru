@@ -71,6 +71,43 @@ const sb = forSite('sb')
 const petPosts = await sb.search(['cat', 'dog'], { limit: 2 })
 ```
 
+### Custom cookies in Node.js
+
+Pass application cookies as a `name=value; other=value` string. Use the third
+argument to `forSite()` to send the cookie on searches, tag lists, post counts,
+and pagination from that instance.
+
+```js
+import { forSite, tagList } from 'booru'
+
+const cookie = process.env.BOORU_COOKIE
+const booru = forSite('danbooru', undefined, { cookie })
+const posts = await booru.search('cat', { page: 1 })
+```
+
+For a single call, pass `cookie` in the options to `search()`, `tagList()`, or
+`postCount()`. The result's `nextPage()` keeps that call's cookie. Supply API
+query credentials through the existing `credentials` option or the second
+argument to `forSite()`.
+
+```js
+const tags = await tagList('danbooru', { cookie, limit: 10, page: 1 })
+```
+
+The library sends custom cookies in the HTTPS `Cookie` request header and
+drops them on cross-origin redirects. Cloudflare challenge cookies are
+unsupported.
+
+### Paging and counts
+
+The default search and tag listing start on the site's first page. For
+one-based sites such as e621 and Danbooru, `page: 0` is an alias for `page: 1`.
+Use the results' `nextPage()` to request the following page. Derpibooru
+exposes zero-based pages and converts them to the API's one-based pages.
+
+Use `postCount()` to read the site's reported post count. e621 and e926 may
+cap the reported count for large queries.
+
 See [example.js](./example.js) for more examples
 
 ---

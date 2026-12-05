@@ -15,7 +15,7 @@ export default class Site {
   /** The type of this site (json/xml/derpi) */
   type: 'json' | 'xml' | 'derpi'
   /** The type of post count this site uses, if any */
-  postCountType: 'json' | 'xml' | 'derpi'
+  postCountType: SiteInfo['postCountType']
   /** The aliases of this site */
   public aliases: string[]
   /** If this site serves NSFW posts or not */
@@ -24,6 +24,10 @@ export default class Site {
   public api: SiteApi
   /** The url query param to paginate on the site */
   public paginate: string
+  /** The first page accepted by the site's API */
+  public firstPage: 0 | 1
+  /** Whether the site uses single-letter rating metatags */
+  public shortRatingTags: boolean
   /**
    * If the site supports `order:random`.
    * If a string, this means a custom random system is used :/
@@ -46,10 +50,17 @@ export default class Site {
     this.nsfw = data.nsfw
     this.api = data.api ?? {}
     this.paginate = data.paginate ?? 'page'
+    this.firstPage = data.firstPage ?? 0
+    this.shortRatingTags = data.shortRatingTags ?? false
     this.random = data.random ?? false
     this.tagQuery = data.tagQuery ?? 'tags'
     this.tagJoin = data.tagJoin ?? '+'
     this.insecure = data.insecure ?? false
     this.defaultTags = data.defaultTags ?? []
+  }
+
+  /** Resolve page zero to the first page on one-based APIs. */
+  public normalizePage(page: number): number {
+    return page === 0 ? this.firstPage : page
   }
 }

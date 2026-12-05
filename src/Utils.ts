@@ -39,38 +39,71 @@ export function resolveSite(domain: string): AnySite | null {
 }
 
 interface XMLPage {
-  html: any
+  body?: { h1?: string; p?: { '#text'?: string } | string }
 }
 
 interface XMLPosts {
-  post?: any[]
-  tag?: any
-  count?: number
-  offset?: number
+  post?: object | object[]
+  tag?: object | object[]
+  count?: string | number
+  offset?: string | number
 }
 
 interface XMLTags {
-  tag?: any[]
+  tag?: object | object[]
 }
 
 interface BooruXML {
   html?: XMLPage
-  '!doctype'?: XMLPage
+  '!doctype'?: { html?: XMLPage }
+  error?: string
+  response?:
+    | { success?: boolean | string; reason?: string; '#text'?: string }
+    | string
 }
 
 interface BooruXMLPosts extends BooruXML {
-  posts: XMLPosts
-  error?: string
+  posts?: XMLPosts | ''
 }
 
 interface BooruXMLTags extends BooruXML {
-  tags: XMLTags
+  tags?: XMLTags | ''
 }
 
 const xmlParser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: '',
 })
+
+function checkXmlError(data: BooruXML): void {
+  const response = data.response
+  const message =
+    data.error ??
+    (typeof response === 'string'
+      ? response
+      : (response?.reason ?? response?.['#text']))
+  if (message) {
+    throw new BooruError(`The booru sent back an error: '${message}'`)
+  }
+  if (
+    response &&
+    typeof response === 'object' &&
+    String(response.success) === 'false'
+  ) {
+    throw new BooruError('The booru reported an API error')
+  }
+
+  if (data.html || data['!doctype']) {
+    const body = (data.html ?? data['!doctype']?.html)?.body
+    const message = [
+      body?.h1,
+      typeof body?.p === 'string' ? body.p : body?.p?.['#text'],
+    ]
+      .filter(Boolean)
+      .join(': ')
+    throw new BooruError(message || 'The booru returned an HTML error page')
+  }
+}
 
 /**
  * Parses posts xml to json, which can be used with js
@@ -83,48 +116,17 @@ export function jsonifyPosts(xml: string): ParseBooruResult {
   if (typeof xml === 'object') return xml
 
   const data = xmlParser.parse(xml) as BooruXMLPosts
-
-  if (data.html || data['!doctype']) {
-    // Some boorus return HTML error pages instead of JSON responses on errors
-    // So try scraping off what we can in that case
-    const page = data.html ?? data['!doctype']?.html
-    const message = []
-    if (page.body.h1) {
-      message.push(page.body.h1)
-    }
-
-    if (page.body.p) {
-      message.push(page.body.p['#text'])
-    }
-
-    throw new BooruError(
-      `The Booru sent back an error: '${message.join(': ')}'`,
-    )
+  checkXmlError(data)
+  if (data.posts === undefined) {
+    throw new BooruError('The booru returned an invalid XML posts response')
   }
 
-  if (data.error) {
-    throw new BooruError(`The Booru sent back an error: '${data.error}'`)
-  }
-
-  let extractedPosts: object[] = []
-
-  if (data.posts.post) {
-    extractedPosts = data.posts.post
-  }
-
-  if (data.posts.tag) {
-    extractedPosts = Array.isArray(data.posts.tag)
-      ? data.posts.tag
-      : [data.posts.tag]
-  }
-
-  const count = Number(data.posts.count) || 0
-  const offset = Number(data.posts.offset) || 0
-
+  const attributes = data.posts || {}
+  const posts = attributes.tag ?? attributes.post
   return {
-    posts: extractedPosts,
-    count,
-    offset,
+    posts: Array.isArray(posts) ? posts : posts ? [posts] : [],
+    count: Number(attributes.count),
+    offset: Number(attributes.offset) || 0,
   }
 }
 
@@ -139,33 +141,13 @@ export function jsonifyTags(xml: string): object[] {
   if (typeof xml === 'object') return xml
 
   const data = xmlParser.parse(xml) as BooruXMLTags
-
-  if (data.html || data['!doctype']) {
-    // Some boorus return HTML error pages instead of JSON responses on errors
-    // So try scraping off what we can in that case
-    const page = data.html ?? data['!doctype']?.html
-    const message = []
-    if (page.body.h1) {
-      message.push(page.body.h1)
-    }
-
-    if (page.body.p) {
-      message.push(page.body.p['#text'])
-    }
-
-    throw new BooruError(
-      `The Booru sent back an error: '${message.join(': ')}'`,
-    )
+  checkXmlError(data)
+  if (data.tags === undefined) {
+    throw new BooruError('The booru returned an invalid XML tags response')
   }
 
-  if (data.tags.tag) {
-    return data.tags.tag
-      ? Array.isArray(data.tags.tag)
-        ? data.tags.tag
-        : [data.tags.tag]
-      : []
-  }
-  return []
+  const { tag } = data.tags || {}
+  return Array.isArray(tag) ? tag : tag ? [tag] : []
 }
 
 /**
@@ -175,7 +157,7 @@ export function jsonifyTags(xml: string): object[] {
  * @param data The data to try and parse
  * @returns Either the parsed data, or an empty array
  */
-export function tryParseJSON(data: string): Record<string, unknown>[] {
+export function tryParseJSON(data: string): unknown {
   if (data === '') {
     return []
   }

@@ -18,12 +18,17 @@ const common = deprecate(
  * @param {*}      data  boorus
  * @param {Booru}  booru so hard
  */
-function parseImageUrl(url: string, data: any, booru: Booru): string | null {
+function parseImageUrl(
+  url: string,
+  data: any,
+  booru: Booru,
+  deleted: boolean,
+): string | null {
   let outUrl = url
 
   // If the image's file_url is *still* undefined or the source is empty or it's deleted
   // Thanks danbooru *grumble grumble*
-  if (!outUrl || outUrl.trim() === '' || data.is_deleted) {
+  if (!outUrl || outUrl.trim() === '' || deleted) {
     return null
   }
 
@@ -179,27 +184,36 @@ export default class Post {
     this.data = data
     this.booru = booru
 
-    // Again, thanks danbooru
-    const deletedOrBanned = data.is_deleted || data.is_banned
+    const files = data.files
+    const deleted = data.is_deleted || (files && data.flags?.deleted)
+    const deletedOrBanned = deleted || data.is_banned
 
     this.fileUrl = parseImageUrl(
       data.file_url ??
         data.image ??
         (deletedOrBanned ? data.source : undefined) ??
         data.file?.url ??
+        files?.original?.url ??
         data.representations?.full,
       data,
       booru,
+      deleted,
     )
 
     this.available = !deletedOrBanned && this.fileUrl !== null
 
     this.height = Number.parseInt(
-      data.height ?? data.image_height ?? data.file?.height,
+      data.height ??
+        data.image_height ??
+        data.file?.height ??
+        files?.original?.height,
       10,
     )
     this.width = Number.parseInt(
-      data.width ?? data.image_width ?? data.file?.width,
+      data.width ??
+        data.image_width ??
+        data.file?.width ??
+        files?.original?.width,
       10,
     )
 
@@ -207,17 +221,20 @@ export default class Post {
       data.sample_url ??
         data.large_file_url ??
         data.representations?.large ??
-        data.sample?.url,
+        data.sample?.url ??
+        files?.sample?.jpg ??
+        files?.sample?.webp,
       data,
       booru,
+      deleted,
     )
 
     this.sampleHeight = Number.parseInt(
-      data.sample_height ?? data.sample?.height,
+      data.sample_height ?? data.sample?.height ?? files?.sample?.height,
       10,
     )
     this.sampleWidth = Number.parseInt(
-      data.sample_width ?? data.sample?.width,
+      data.sample_width ?? data.sample?.width ?? files?.sample?.width,
       10,
     )
 
@@ -225,27 +242,31 @@ export default class Post {
       data.preview_url ??
         data.preview_file_url ??
         data.representations?.small ??
-        data.preview?.url,
+        data.preview?.url ??
+        files?.preview?.jpg ??
+        files?.preview?.webp,
       data,
       booru,
+      deleted,
     )
 
     this.previewHeight = Number.parseInt(
-      data.preview_height ?? data.preview?.height,
+      data.preview_height ?? data.preview?.height ?? files?.preview?.height,
       10,
     )
     this.previewWidth = Number.parseInt(
-      data.preview_width ?? data.preview?.width,
+      data.preview_width ?? data.preview?.width ?? files?.preview?.width,
       10,
     )
 
     this.id = data.id ? data.id.toString() : 'No ID available'
     this.tags = getTags(data)
 
-    if (data.score && data.score.total !== undefined) {
-      this.score = data.score.total
+    const { score = data.stats?.score } = data
+    if (score && score.total !== undefined) {
+      this.score = score.total
     } else {
-      this.score = data.score ? Number.parseInt(data.score, 10) : data.score
+      this.score = score ? Number.parseInt(score, 10) : score
     }
 
     this.source = data.source ?? data.sources ?? data.source_url

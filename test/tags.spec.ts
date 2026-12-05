@@ -8,11 +8,7 @@ import { shouldSkipSite } from './search.spec'
 const sitesToTest = Object.values(sites)
 
 function shouldSkipTagList(site: SiteInfo): boolean {
-  return (
-    shouldSkipSite(site) ||
-    site.domain === 'derpibooru.org' || // no tag list support
-    site.domain === 'rule34.paheal.net' // no tag list support
-  )
+  return shouldSkipSite(site) || !site.api.tagList
 }
 
 describe('Using tags', { concurrency: true }, () => {

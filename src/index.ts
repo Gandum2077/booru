@@ -4,7 +4,10 @@
  */
 
 import { deprecate } from 'node:util'
-import Booru, { type BooruCredentials } from './boorus/Booru'
+import Booru, {
+  type BooruCredentials,
+  type BooruRequestOptions,
+} from './boorus/Booru'
 import Derpibooru from './boorus/Derpibooru'
 import XmlBooru from './boorus/XmlBooru'
 import { type AnySite, BooruError, sites } from './Constants'
@@ -28,14 +31,35 @@ const booruCache: Partial<Record<AnySite, Booru>> = {}
  *
  * @param booruSite The site to use
  * @param credentials The credentials to use, if any
+ * @param options Options for API requests
  * @return A new booru
  */
-function booruFrom(booruSite: Site, credentials?: BooruCredentials): Booru {
+function booruFrom(
+  booruSite: Site,
+  credentials?: BooruCredentials,
+  options?: BooruRequestOptions,
+): Booru {
   return new (
     booruSite.type !== undefined && BooruTypes[booruSite.type]
       ? BooruTypes[booruSite.type]
       : Booru
-  )(booruSite, credentials)
+  )(booruSite, credentials, options)
+}
+
+function booruForRequest(
+  site: AnySite,
+  credentials: BooruCredentials,
+  options: BooruRequestOptions,
+): Booru {
+  if (options.cookie !== undefined) {
+    return booruFrom(new Site(sites[site]), credentials, options)
+  }
+
+  const booru =
+    booruCache[site] ?? booruFrom(new Site(sites[site]), credentials)
+  booruCache[site] = booru
+  booru.credentials = credentials
+  return booru
 }
 
 /**
@@ -44,9 +68,14 @@ function booruFrom(booruSite: Site, credentials?: BooruCredentials): Booru {
  * @constructor
  * @param {String} site The {@link Site} domain (or alias of it) to create a booru from
  * @param {BooruCredentials} credentials The credentials to use on this booru
+ * @param {BooruRequestOptions} options Options for API requests
  * @return {Booru} A booru to use
  */
-function booruForSite(site: string, credentials?: BooruCredentials): Booru {
+function booruForSite(
+  site: string,
+  credentials?: BooruCredentials,
+  options?: BooruRequestOptions,
+): Booru {
   const rSite = resolveSite(site)
 
   if (!rSite) throw new BooruError('Site not supported')
@@ -54,21 +83,21 @@ function booruForSite(site: string, credentials?: BooruCredentials): Booru {
   const booruSite = new Site(sites[rSite])
 
   // If special type, use that booru, else use default Booru
-  return booruFrom(booruSite, credentials)
+  return booruFrom(booruSite, credentials, options)
 }
 
 export { booruForSite as forSite }
 export default booruForSite
 
-export interface BooruSearch extends SearchParameters {
+export interface BooruSearch extends SearchParameters, BooruRequestOptions {
   credentials?: BooruCredentials
 }
 
-export interface BooruPostCountOptions {
+export interface BooruPostCountOptions extends BooruRequestOptions {
   credentials?: BooruCredentials
 }
 
-export interface BooruTagList extends TagListParameters {
+export interface BooruTagList extends TagListParameters, BooruRequestOptions {
   credentials?: BooruCredentials
 }
 
@@ -76,8 +105,7 @@ export interface BooruTagList extends TagListParameters {
  * Searches a site for images with tags and returns the results
  * @param {String} site The site to search
  * @param {String[]|String} [tags=[]] Tags to search with
- * @param {SearchParameters} [searchOptions={}] The options for searching
- *  if provided (Unused)
+ * @param {BooruSearch} [searchOptions={}] The options for searching
  * @return {Promise<SearchResults>} A promise with the images as an array of objects
  *
  * @example
@@ -90,7 +118,14 @@ export interface BooruTagList extends TagListParameters {
 export function search(
   site: string,
   tags: string[] | string = [],
-  { limit = 1, random = false, page = 0, credentials = {} }: BooruSearch = {},
+  {
+    limit = 1,
+    random = false,
+    page = 0,
+    showUnavailable,
+    credentials = {},
+    cookie,
+  }: BooruSearch = {},
 ): Promise<SearchResults> {
   const rSite = resolveSite(site)
 
@@ -110,35 +145,32 @@ export function search(
     throw new BooruError('`limit` should be an int')
   }
 
-  const booruSite = new Site(sites[rSite])
-
-  if (!booruCache[rSite]) {
-    booruCache[rSite] = booruFrom(booruSite, credentials)
-  }
-
-  // This is ugly and a hack, I know this
-  booruCache[rSite].credentials = credentials
-  return booruCache[rSite].search(tags, { limit, random, page })
+  return booruForRequest(rSite, credentials, { cookie }).search(tags, {
+    limit,
+    random,
+    page,
+    showUnavailable,
+  })
 }
 
 /**
  * Gets the total number of posts for specific tags
  * @param {String} site The site to search
  * @param {String[]|String} [tags=[]] Tags to check the count for
- * @param {BooruPostCountOptions} [options={}] The options (credentials)
+ * @param {BooruPostCountOptions} [options={}] The request options
  * @return {Promise<number>} A promise with the total number of posts
  *
  * @example
  * ```
  * const Booru = require('booru')
- * // Returns the total amount of posts for 'cat' on e926
- * const count = await Booru.postCount('e926', ['cat'])
+ * // Returns the total amount of posts for 'cat' on Danbooru
+ * const count = await Booru.postCount('danbooru', ['cat'])
  * ```
  */
 export function postCount(
   site: string,
   tags: string[] | string = [],
-  { credentials = {} }: BooruPostCountOptions = {},
+  { credentials = {}, cookie }: BooruPostCountOptions = {},
 ): Promise<number> {
   const rSite = resolveSite(site)
 
@@ -150,21 +182,13 @@ export function postCount(
     throw new BooruError('`tags` should be an array or string')
   }
 
-  const booruSite = new Site(sites[rSite])
-
-  if (!booruCache[rSite]) {
-    booruCache[rSite] = booruFrom(booruSite, credentials)
-  }
-
-  booruCache[rSite].credentials = credentials
-
-  return booruCache[rSite]?.getPostCount(tags)
+  return booruForRequest(rSite, credentials, { cookie }).getPostCount(tags)
 }
 
 /**
  * Get a list of tags from a site
  * @param {String} site The site to get the tags from
- * @param {TagListParameters} [options={}] The options for the tag list
+ * @param {BooruTagList} [options={}] The options for the tag list
  * @return {Promise<TagListResults>} A promise with the tags as an array of objects
  *
  * @example
@@ -176,7 +200,7 @@ export function postCount(
  */
 export function tagList(
   site: string,
-  { limit = 1, page = 0, credentials = {} }: BooruTagList = {},
+  { limit = 1, page = 0, credentials = {}, cookie }: BooruTagList = {},
 ): Promise<TagListResults> {
   const rSite = resolveSite(site)
 
@@ -184,14 +208,10 @@ export function tagList(
     throw new BooruError('Site not supported')
   }
 
-  const booruSite = new Site(sites[rSite])
-
-  if (!booruCache[rSite]) {
-    booruCache[rSite] = booruFrom(booruSite, credentials)
-  }
-
-  booruCache[rSite].credentials = credentials
-  return booruCache[rSite].tagList({ limit, page })
+  return booruForRequest(rSite, credentials, { cookie }).tagList({
+    limit,
+    page,
+  })
 }
 
 const deprecatedCommonfy = deprecate(
@@ -217,4 +237,4 @@ export { Booru as BooruClass } from './boorus/Booru'
 export { BooruError, sites } from './Constants'
 export { resolveSite } from './Utils'
 export { Derpibooru, Post, SearchResults, Site, XmlBooru }
-export type { BooruCredentials, SearchParameters }
+export type { BooruCredentials, BooruRequestOptions, SearchParameters }

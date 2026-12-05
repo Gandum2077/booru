@@ -47,8 +47,9 @@ export default class Tag {
 
     this.id = data.id
     this.name = data.name
-    this.count = data.count ?? data.post_count ?? 0
-    this.type = data.type ?? data.category ?? 0
+    this.count = data.count ?? data.post_count ?? data.images ?? 0
+    this.type =
+      data.type ?? (typeof data.category === 'number' ? data.category : 0)
     this.ambiguous = data.ambiguous ? data.ambiguous !== 'false' : null
   }
 }

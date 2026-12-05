@@ -3,7 +3,7 @@
  * @module Boorus
  */
 
-import { fetch } from 'undici'
+import { fetch, Headers } from 'undici'
 import {
   BooruError,
   defaultOptions,
@@ -35,6 +35,11 @@ const resolvedFetch: typeof fetch =
 
 export type BooruCredentials = Record<string, string>
 
+export interface BooruRequestOptions {
+  /** Application cookies in Cookie header format, for Node HTTPS requests. */
+  cookie?: string | undefined
+}
+
 interface SearchUrlParams {
   tags: string[]
   limit: number
@@ -44,6 +49,20 @@ interface SearchUrlParams {
 interface TagsURLParams {
   limit?: number | undefined
   page?: number | undefined
+}
+
+function apiError(data: unknown): string | undefined {
+  if (typeof data === 'string') return data || undefined
+  if (!data || typeof data !== 'object') return
+
+  const { success, message, reason, error } = data as Record<string, unknown>
+  if (success === true) return
+
+  return (
+    [message, reason, error].find(
+      (value): value is string => typeof value === 'string' && value.length > 0,
+    ) ?? (success === false ? 'The booru reported an API error' : undefined)
+  )
 }
 
 /*
@@ -79,6 +98,7 @@ export class Booru {
   public site: Site
   /** The credentials to use for this booru */
   public credentials?: BooruCredentials | undefined
+  #cookieRequest?: { origin: string; headers: Headers }
 
   /**
    * Create a new booru from a site
@@ -86,8 +106,13 @@ export class Booru {
    * @private
    * @param site The site to use
    * @param credentials Credentials for the API
+   * @param options Options for API requests
    */
-  constructor(site: Site, credentials?: BooruCredentials) {
+  constructor(
+    site: Site,
+    credentials?: BooruCredentials,
+    { cookie }: BooruRequestOptions = {},
+  ) {
     const domain = resolveSite(site.domain)
 
     if (domain === null) {
@@ -97,6 +122,91 @@ export class Booru {
     this.domain = domain
     this.site = site
     this.credentials = credentials
+
+    if (cookie !== undefined) {
+      if (typeof window !== 'undefined' || site.insecure) {
+        throw new BooruError('Custom cookies require Node.js and HTTPS')
+      }
+      this.#cookieRequest = {
+        origin: `https://${site.domain}`,
+        headers: this.cookieHeaders(cookie),
+      }
+    }
+  }
+
+  private cookieHeaders(cookie: string): Headers {
+    if (typeof cookie !== 'string') {
+      throw new BooruError('Expected a Cookie header string')
+    }
+
+    const headers = new Headers(defaultOptions.headers)
+    try {
+      headers.set('Cookie', cookie)
+    } catch {
+      throw new BooruError('Invalid Cookie header')
+    }
+
+    for (const pair of cookie.split(';')) {
+      const match = /^([!#$%&'*+.^_`|~\w-]+)=(.*)$/.exec(pair.trim())
+      if (!match) {
+        throw new BooruError(
+          'Expected Cookie header pairs in name=value format',
+        )
+      }
+      const [, name, value] = match
+      // RFC 6265 cookie-octets exclude ambiguous separators and whitespace.
+      const unquotedValue = value.replace(/^"(.*)"$/, '$1')
+      if (
+        !/^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*$/.test(unquotedValue)
+      ) {
+        throw new BooruError('Invalid Cookie header value')
+      }
+      if (/^(?:cf_clearance$|__cf_bm$|(?:__)?cf_chl_)/i.test(name)) {
+        throw new BooruError('Cloudflare challenge cookies are unsupported')
+      }
+    }
+    return headers
+  }
+
+  #fetch(url: string): ReturnType<typeof fetch> {
+    const cookieRequest = this.#cookieRequest
+    if (!cookieRequest) {
+      return resolvedFetch(url, defaultOptions)
+    }
+    if (new URL(url).origin !== cookieRequest.origin) {
+      throw new BooruError(
+        'Cookie request origin must match the configured site',
+      )
+    }
+
+    // Undici removes the Cookie header on redirects to a different origin.
+    return fetch(url, { ...defaultOptions, headers: cookieRequest.headers })
+  }
+
+  async #request(url: string): Promise<string> {
+    const response = await this.#fetch(url)
+    const body = (await response.text()).trim()
+    if (
+      response.headers.get('cf-mitigated') === 'challenge' ||
+      (response.status === 503 && body.includes('cf-browser-verification'))
+    ) {
+      throw new BooruError(
+        `Received a Cloudflare browser challenge (HTTP ${response.status}) from ${this.site.domain}`,
+      )
+    }
+
+    if (!response.ok) {
+      let message: string | undefined
+      try {
+        message = apiError(tryParseJSON(body))
+      } catch {
+        // Non-JSON error pages still have a meaningful HTTP status.
+      }
+      throw new BooruError(
+        `Received HTTP ${response.status} from booru ${this.site.domain}${message ? `: ${message}` : ''}`,
+      )
+    }
+    return body
   }
 
   protected normalizeTags(tags: string | string[]): string[] {
@@ -122,6 +232,7 @@ export class Booru {
       showUnavailable = false,
     }: SearchParameters = {},
   ): Promise<SearchResults> {
+    page = this.site.normalizePage(page)
     const fakeLimit: number = random && !this.site.random ? 100 : 0
     const tagArray = this.normalizeTags(tags)
 
@@ -199,48 +310,17 @@ export class Booru {
     limit = 100,
     page = 1,
   }: Partial<TagsURLParams> = {}): Promise<TagListResults> {
+    page = this.site.normalizePage(page)
     const url = this.getTagListUrl({ limit, page })
-    const options = defaultOptions
+    const data = await this.#request(url)
+    // Some boorus return XML even when JSON is requested.
+    let tags: unknown
     try {
-      const response = await resolvedFetch(url, options)
-
-      // Check for CloudFlare ratelimiting
-      if (response.status === 503) {
-        const body = await response.clone().text()
-        if (body.includes('cf-browser-verification')) {
-          throw new BooruError(
-            "Received a CloudFlare browser verification request. Can't proceed.",
-          )
-        }
-      }
-
-      if (!response.ok) {
-        throw new BooruError(
-          `Received HTTP ${response.status} from booru: '${await response.text()}'`,
-        )
-      }
-
-      const data = await response.text()
-      /**
-       * Many boorus don't support JSON parameter for tag listing
-       * So attempt JSON parsing, but if it fails default to XML parsing
-       **/
-      let tags = []
-      try {
-        tags = tryParseJSON(data)
-      } catch (_e) {
-        tags = jsonifyTags(data)
-      }
-
-      return this.parseTagListResult(tags, { limit, page })
-    } catch (err) {
-      if ((err as any).type === 'invalid-json')
-        if (err instanceof Error) {
-          throw new BooruError(err)
-        }
-
-      throw err
+      tags = tryParseJSON(data)
+    } catch {
+      tags = jsonifyTags(data)
     }
+    return this.parseTagListResult(tags, { limit, page })
   }
 
   /**
@@ -282,41 +362,15 @@ export class Booru {
       uri ??
       this.getSearchUrl({ tags: searchTags, limit: fakeLimit ?? limit, page })
 
-    const options = defaultOptions
-    const xml = this.site.type === 'xml'
-
-    try {
-      const response = await resolvedFetch(fetchuri, options)
-
-      // Check for CloudFlare ratelimiting
-      if (response.status === 503) {
-        const body = await response.clone().text()
-        if (body.includes('cf-browser-verification')) {
-          throw new BooruError(
-            "Received a CloudFlare browser verification request. Can't proceed.",
-          )
-        }
-      }
-
-      const data = await response.text()
-      const posts = xml ? jsonifyPosts(data).posts : tryParseJSON(data)
-
-      if (!response.ok) {
-        throw new BooruError(
-          `Received HTTP ${response.status} ` +
-            `from booru ${this.site.domain}: '${
-              (posts as any).message ??
-              (posts as any).error ??
-              JSON.stringify(posts)
-            }'`,
-        )
-      }
-
-      return posts
-    } catch (err) {
-      if ((err as any).type === 'invalid-json') return ''
-      throw err
+    const data = await this.#request(fetchuri)
+    if (
+      data &&
+      (this.site.type === 'xml' ||
+        /^<(?:\?xml\b|posts\b|error\b|response\b)/.test(data))
+    ) {
+      return jsonifyPosts(data).posts
     }
+    return tryParseJSON(data)
   }
 
   /**
@@ -341,58 +395,43 @@ export class Booru {
 
     const fetchuri = uri ?? this.getPostCountUrl({ tags: searchTags, limit })
 
-    try {
-      const response = await resolvedFetch(fetchuri, defaultOptions)
-
-      // Check for CloudFlare ratelimiting
-      if (response.status === 503) {
-        const body = await response.clone().text()
-        if (body.includes('cf-browser-verification')) {
-          throw new BooruError(
-            "Received a CloudFlare browser verification request. Can't proceed.",
-          )
-        }
-      }
-
-      const data = await response.text()
-
-      if (!response.ok) {
-        throw new BooruError(
-          `Received HTTP ${response.status} ` +
-            `from booru: '${
-              (data as any).error ??
-              (data as any).message ??
-              JSON.stringify(data)
-            }'`,
-        )
-      }
-
-      const postCountType = this.site.postCountType
-
-      return this.getPostCountNumber(postCountType, data)
-    } catch (err) {
-      if ((err as any).type === 'invalid-json') return 0
-      throw err
-    }
+    const data = await this.#request(fetchuri)
+    return this.getPostCountNumber(this.site.postCountType, data)
   }
 
   private getPostCountNumber(
-    postCountType: 'json' | 'xml' | 'derpi',
+    postCountType: Site['postCountType'],
     data: string,
   ) {
-    if (postCountType === 'json') {
-      return (tryParseJSON(data) as any).counts.posts
+    const count =
+      postCountType === 'xml'
+        ? jsonifyPosts(data).count
+        : this.getJsonPostCount(postCountType, data)
+    if (
+      typeof count !== 'number' ||
+      !Number.isSafeInteger(count) ||
+      count < 0
+    ) {
+      throw new BooruError(`Invalid post count from ${this.site.domain}`)
     }
-    if (postCountType === 'derpi') {
-      return (tryParseJSON(data) as any).total
+    return count
+  }
+
+  private getJsonPostCount(
+    postCountType: Exclude<Site['postCountType'], 'xml'>,
+    data: string,
+  ): number | undefined {
+    const result = tryParseJSON(data) as {
+      counts?: { posts?: number }
+      total?: number
+      count?: number
     }
-    if (postCountType === 'xml') {
-      const jsonData = jsonifyPosts(data)
-      if (jsonData.count !== undefined) {
-        return jsonData.count
-      }
-    }
-    return -1
+    const message = apiError(result)
+    if (message) throw new BooruError(message)
+
+    if (postCountType === 'json') return result?.counts?.posts
+    if (postCountType === 'e621') return result?.count
+    return result?.total
   }
 
   /**
@@ -423,6 +462,11 @@ export class Booru {
     tags = [],
     limit = 1,
   }: Partial<SearchUrlParams> = {}): string {
+    if (!this.site.api.postCount) {
+      throw new BooruError(
+        `This booru does not support post counts: ${this.site.domain}`,
+      )
+    }
     return postCountURI(this.site, tags, limit, this.credentials)
   }
 
@@ -464,45 +508,14 @@ export class Booru {
       showUnavailable,
     }: InternalSearchParameters,
   ): SearchResults {
-    let outResult = result
+    const message = apiError(result)
+    if (message) throw new BooruError(message)
 
-    if (outResult.success === false) {
-      throw new BooruError(outResult.message ?? outResult.reason)
-    }
-
-    // Gelbooru
-    if (outResult['@attributes']) {
-      const attributes = outResult['@attributes']
-
-      if (attributes.count === '0' || !outResult.post) {
-        outResult = []
-      } else if (Array.isArray(outResult.post)) {
-        outResult = outResult.post
-      } else {
-        outResult = [outResult.post]
-      }
-    }
-
-    if (outResult.posts) {
-      outResult = outResult.posts
-    }
-
-    if (outResult.images) {
-      outResult = outResult.images
-    }
-
-    let r: string[] | undefined
-    // If gelbooru/other booru decides to return *nothing* instead of an empty array
-    if (outResult === '') {
-      r = []
-    } else if (fakeLimit) {
-      r = shuffle(outResult)
-    } else if (outResult.constructor === Object) {
-      // For XML based sites
-      r = [outResult]
-    }
-
-    let posts: Post[] = (r ?? outResult)
+    const items = result?.['@attributes']
+      ? result.post
+      : (result?.posts ?? result?.images ?? result)
+    const rows = Array.isArray(items) ? items : items ? [items] : []
+    let posts: Post[] = (fakeLimit ? shuffle(rows) : rows)
       .slice(0, limit)
       .map((v: any) => new Post(v, this))
     const options = { limit, random, page, showUnavailable }
@@ -529,20 +542,15 @@ export class Booru {
     result: any,
     { limit = 100, page = 1 }: Partial<TagsURLParams> = {},
   ): TagListResults {
-    if (result.success === false) {
-      throw new BooruError(result.message ?? result.reason)
-    }
+    const message = apiError(result)
+    if (message) throw new BooruError(message)
 
-    let tags: any[] = []
-
-    if (result) {
-      if (Array.isArray(result)) {
-        tags = result.map((v) => new Tag(v, this))
-      } else {
-        tags = [new Tag(result, this)]
-      }
-    }
-
+    const items =
+      result?.tag ?? result?.tags ?? (result?.['@attributes'] ? [] : result)
+    const rows = Array.isArray(items) ? items : items ? [items] : []
+    const tags = rows
+      .filter((row) => typeof row?.name === 'string' && row.name.trim())
+      .map((row) => new Tag(row, this))
     return new TagListResults(tags, { limit, page }, this)
   }
 }
