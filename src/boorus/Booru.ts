@@ -3,14 +3,15 @@
  * @module Boorus
  */
 
-import { fetch, Headers } from 'undici'
 import {
   BooruError,
-  defaultOptions,
+  defaultHeaders,
   postCountURI,
   searchURI,
   tagListURI,
 } from '../Constants'
+import type { HttpHeaders } from '../runtime/HttpTransport'
+import { transport } from '../runtime/node'
 import type InternalSearchParameters from '../structures/InternalSearchParameters'
 import Post from '../structures/Post'
 import type SearchParameters from '../structures/SearchParameters'
@@ -26,17 +27,10 @@ import {
   tryParseJSON,
 } from '../Utils'
 
-// Shut up the compiler
-// This attempts to find and use the native browser fetch, if possible
-// Fixes https://github.com/AtoraSuunva/booru/issues/51
-declare const window: any
-const resolvedFetch: typeof fetch =
-  typeof window !== 'undefined' ? window.fetch.bind(window) : fetch
-
 export type BooruCredentials = Record<string, string>
 
 export interface BooruRequestOptions {
-  /** Application cookies in Cookie header format, for Node HTTPS requests. */
+  /** Application cookies in Cookie header format for HTTPS requests. */
   cookie?: string | undefined
 }
 
@@ -98,7 +92,7 @@ export class Booru {
   public site: Site
   /** The credentials to use for this booru */
   public credentials?: BooruCredentials | undefined
-  #cookieRequest?: { origin: string; headers: Headers }
+  #cookieRequest?: { origin: string; headers: HttpHeaders }
 
   /**
    * Create a new booru from a site
@@ -124,25 +118,27 @@ export class Booru {
     this.credentials = credentials
 
     if (cookie !== undefined) {
-      if (typeof window !== 'undefined' || site.insecure) {
-        throw new BooruError('Custom cookies require Node.js and HTTPS')
+      if (site.insecure) {
+        throw new BooruError('Custom cookies require HTTPS')
+      }
+      if (!transport.supportsCookies()) {
+        throw new BooruError('Custom cookies are unavailable in this runtime')
       }
       this.#cookieRequest = {
         origin: `https://${site.domain}`,
-        headers: this.cookieHeaders(cookie),
+        headers: { ...defaultHeaders, Cookie: this.validateCookie(cookie) },
       }
     }
   }
 
-  private cookieHeaders(cookie: string): Headers {
+  private validateCookie(cookie: string): string {
     if (typeof cookie !== 'string') {
       throw new BooruError('Expected a Cookie header string')
     }
 
-    const headers = new Headers(defaultOptions.headers)
-    try {
-      headers.set('Cookie', cookie)
-    } catch {
+    // Match Fetch's normalization before checking for invalid header bytes.
+    const value = cookie.replace(/^[\t\r\n ]+|[\t\r\n ]+$/g, '')
+    if (value.includes('\r') || value.includes('\n') || value.includes('\0')) {
       throw new BooruError('Invalid Cookie header')
     }
 
@@ -153,9 +149,9 @@ export class Booru {
           'Expected Cookie header pairs in name=value format',
         )
       }
-      const [, name, value] = match
+      const [, name, pairValue] = match
       // RFC 6265 cookie-octets exclude ambiguous separators and whitespace.
-      const unquotedValue = value.replace(/^"(.*)"$/, '$1')
+      const unquotedValue = pairValue.replace(/^"(.*)"$/, '$1')
       if (
         !/^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*$/.test(unquotedValue)
       ) {
@@ -165,29 +161,18 @@ export class Booru {
         throw new BooruError('Cloudflare challenge cookies are unsupported')
       }
     }
-    return headers
-  }
-
-  #fetch(url: string): ReturnType<typeof fetch> {
-    const cookieRequest = this.#cookieRequest
-    if (!cookieRequest) {
-      return resolvedFetch(url, defaultOptions)
-    }
-    if (new URL(url).origin !== cookieRequest.origin) {
-      throw new BooruError(
-        'Cookie request origin must match the configured site',
-      )
-    }
-
-    // Undici removes the Cookie header on redirects to a different origin.
-    return fetch(url, { ...defaultOptions, headers: cookieRequest.headers })
+    return value
   }
 
   async #request(url: string): Promise<string> {
-    const response = await this.#fetch(url)
-    const body = (await response.text()).trim()
+    const response = await transport.get(
+      url,
+      this.#cookieRequest?.headers ?? defaultHeaders,
+      this.#cookieRequest?.origin,
+    )
+    const body = response.body.trim()
     if (
-      response.headers.get('cf-mitigated') === 'challenge' ||
+      response.header('cf-mitigated') === 'challenge' ||
       (response.status === 503 && body.includes('cf-browser-verification'))
     ) {
       throw new BooruError(
@@ -195,7 +180,7 @@ export class Booru {
       )
     }
 
-    if (!response.ok) {
+    if (response.status < 200 || response.status >= 300) {
       let message: string | undefined
       try {
         message = apiError(tryParseJSON(body))

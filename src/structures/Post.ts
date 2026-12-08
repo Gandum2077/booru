@@ -3,8 +3,8 @@
  * @module Structures
  */
 
-import { deprecate } from 'node:util'
 import type Booru from '../boorus/Booru'
+import { deprecate } from '../runtime/node'
 
 const common = deprecate(
   () => {},

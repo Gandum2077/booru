@@ -71,11 +71,12 @@ const sb = forSite('sb')
 const petPosts = await sb.search(['cat', 'dog'], { limit: 2 })
 ```
 
-### Custom cookies in Node.js
+### Custom cookies
 
-Pass application cookies as a `name=value; other=value` string. Use the third
-argument to `forSite()` to send the cookie on searches, tag lists, post counts,
-and pagination from that instance.
+Node.js and the JSBox bundle accept application cookies as a
+`name=value; other=value` string. Use the third argument to `forSite()` to send
+the cookie on searches, tag lists, post counts, and pagination from that
+instance.
 
 ```js
 import { forSite, tagList } from 'booru'
@@ -94,9 +95,11 @@ argument to `forSite()`.
 const tags = await tagList('danbooru', { cookie, limit: 10, page: 1 })
 ```
 
-The library sends custom cookies in the HTTPS `Cookie` request header and
-drops them on cross-origin redirects. Cloudflare challenge cookies are
-unsupported.
+Booru requires the initial request to use HTTPS and match the configured
+site's origin before it attaches the `Cookie` header. Under Node.js, Booru drops
+the header on cross-origin redirects. Both runtimes reject Cloudflare challenge
+cookies.
+See [JSBox support](#jsbox-support) for native redirect behavior.
 
 ### Paging and counts
 
@@ -121,6 +124,49 @@ Available here: [https://jsr.io/@atorasuunva/booru/doc](https://jsr.io/@atorasuu
 booru was built for Node.js, and is only officially supported for Node.js. Issues relating to web are fine, although support might be limited.
 
 It's possible to use booru on the web using webpack (or similar), although your experience may vary. Some websites don't have the proper CORS headers, meaning that API requests to those sites from a browser will fail! This is not an issue I can fix in the package, and requires either that booru to add proper support themselves or for you to find a workaround for CORS.
+
+## JSBox support
+
+The experimental bundle targets the JSBox native script runtime and uses its
+`$http` API. It is built for iOS 14 syntax compatibility. On December 8, 2026,
+all 11 device feature checks passed on iOS 27.2.1 with JSBox 2.32.0.
+
+1. From a checkout with dependencies installed, run `pnpm run build:jsbox` to
+   create `dist/booru.js`. The npm package built from this source also includes
+   `dist/booru.js`.
+2. Copy that file into the `scripts` folder of your [JSBox package](https://docs.xteko.com/#/en/package/intro).
+3. Load it from `main.js` with a relative `require`.
+
+```js
+const { search } = require('./scripts/booru')
+
+search('safebooru', ['cat'], { limit: 3 }).then(posts => {
+  for (const post of posts) console.log(post.fileUrl)
+})
+```
+
+The bundle exposes `forSite()`, `search()`, `tagList()`, and `postCount()`, with
+pagination and support for API query credentials through `credentials`.
+
+JSBox accepts the same `cookie` option described above. Use your own application
+cookie in place of the example value.
+
+```js
+const { forSite } = require('./scripts/booru')
+
+const board = forSite('safebooru', undefined, { cookie: 'session=example' })
+board.search('cat', { limit: 3 }).then(posts => {
+  for (const post of posts) console.log(post.fileUrl)
+})
+```
+
+JSBox follows redirects through native `$http`. Use custom cookies only for
+sites whose redirect destinations you trust. On the tested device, `$http`
+forwarded the header to a different HTTPS port on the same hostname for
+301, 302, 303, 307, and 308 responses. Cross-hostname redirects and HTTPS-to-HTTP
+downgrades remain unverified. [Device test results](./jsbox-test/README.md#2026-12-08-真机结果)
+
+Build the [device test app](./jsbox-test/README.md) with `pnpm run build:jsbox:test`.
 
 ## FAQ
 

@@ -7,6 +7,56 @@ import type InternalSearchParameters from '../structures/InternalSearchParameter
 import type TagListResults from '../structures/TagListResults'
 import Booru from './Booru'
 
+type QueryParam = [name: string, value: string]
+
+// Derpibooru uses form-encoded queries and its endpoint can supply repeated keys.
+function parseQuery(query: string): QueryParam[] {
+  return query
+    .replace(/^\?/, '')
+    .split('&')
+    .filter(Boolean)
+    .map((part) => {
+      const [name, ...value] = part.replace(/\+/g, ' ').split('=')
+      return [decodeURIComponent(name), decodeURIComponent(value.join('='))]
+    })
+}
+
+function encodeQueryPart(value: string): string {
+  return encodeURIComponent(value)
+    .replace(/%20/g, '+')
+    .replace(
+      /[!'()~]/g,
+      (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+    )
+}
+
+function updateQuery(
+  uri: string,
+  update: (params: QueryParam[]) => QueryParam[],
+): string {
+  const [path, ...query] = uri.split('?')
+  const params = update(parseQuery(query.join('?')))
+  const encoded = params
+    .map(
+      ([name, value]) => `${encodeQueryPart(name)}=${encodeQueryPart(value)}`,
+    )
+    .join('&')
+  return `${path}?${encoded}`
+}
+
+function setParam(
+  params: QueryParam[],
+  name: string,
+  value: string,
+): QueryParam[] {
+  const first = params.findIndex(([key]) => key === name)
+  if (first === -1) return [...params, [name, value]]
+
+  const result = params.filter(([key], i) => key !== name || i === first)
+  result[first] = [name, value]
+  return result
+}
+
 /**
  * A class designed for Derpibooru
  * >:(
@@ -26,13 +76,17 @@ export default class Derpibooru extends Booru {
   ): Promise<unknown> {
     if (uri) return super.doSearchRequest(tags, { uri })
 
-    const url = new URL(this.getSearchUrl({ tags, limit, page }))
-    if (random && typeof this.site.random === 'string') {
-      for (const [name, value] of new URLSearchParams(this.site.random)) {
-        url.searchParams.set(name, value)
-      }
+    let url = this.getSearchUrl({ tags, limit, page })
+    const randomQuery = this.site.random
+    if (random && typeof randomQuery === 'string') {
+      url = updateQuery(url, (params) =>
+        parseQuery(randomQuery).reduce(
+          (updated, [name, value]) => setParam(updated, name, value),
+          params,
+        ),
+      )
     }
-    return super.doSearchRequest(tags, { uri: url.href })
+    return super.doSearchRequest(tags, { uri: url })
   }
 
   /** @inheritDoc */
@@ -67,25 +121,23 @@ export default class Derpibooru extends Booru {
   }
 
   private apiUrl(uri: string): string {
-    const url = new URL(uri)
-    const params = url.searchParams
+    return updateQuery(uri, (query) => {
+      const params = query.find(([name]) => name === 'q')?.[1]
+        ? query
+        : setParam(query, 'q', '*')
+      const limit = params.find(([name]) => name === 'limit')?.[1]
+      if (
+        limit !== undefined &&
+        !params.some(([name]) => name === 'per_page')
+      ) {
+        params.push(['per_page', limit])
+      }
 
-    if (!params.get('q')) {
-      params.set('q', '*')
-    }
-
-    const limit = params.get('limit')
-    if (limit !== null && !params.has('per_page')) {
-      params.set('per_page', limit)
-    }
-    params.delete('limit')
-
-    const token = params.get('token')
-    if (token && !params.has('key')) {
-      params.set('key', token)
-    }
-    params.delete('token')
-
-    return url.href
+      const token = params.find(([name]) => name === 'token')?.[1]
+      if (token && !params.some(([name]) => name === 'key')) {
+        params.push(['key', token])
+      }
+      return params.filter(([name]) => name !== 'limit' && name !== 'token')
+    })
   }
 }

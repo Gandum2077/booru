@@ -3,8 +3,8 @@
  * @module Constants
  */
 
-import type { RequestInit } from 'undici'
 import type { BooruCredentials } from './boorus/Booru'
+import type { HttpHeaders } from './runtime/HttpTransport'
 import type Site from './structures/Site'
 import type SiteInfo from './structures/SiteInfo'
 import { querystring } from './Utils'
@@ -58,7 +58,7 @@ export class BooruError extends Error {
     if (message instanceof Error) {
       this.stack = message.stack ?? '<No Stack>'
     } else {
-      Error.captureStackTrace(this, BooruError)
+      Error.captureStackTrace?.(this, BooruError)
     }
 
     this.name = 'BooruError'
@@ -172,14 +172,10 @@ export function tagListURI(
 }
 
 /**
- * The default options to use for requests
- * <p>I could document this better but meh
- *
+ * Headers sent on all Booru API requests.
  * @private
  */
-export const defaultOptions: RequestInit = {
-  headers: {
-    Accept: 'application/json, application/xml;q=0.9, */*;q=0.8',
-    'User-Agent': USER_AGENT,
-  },
+export const defaultHeaders: HttpHeaders = {
+  Accept: 'application/json, application/xml;q=0.9, */*;q=0.8',
+  'User-Agent': USER_AGENT,
 }

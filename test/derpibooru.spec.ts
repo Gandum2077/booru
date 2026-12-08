@@ -45,6 +45,7 @@ describe('Derpibooru pagination and query parameters', () => {
       .reply(200, { images: [{ id: 2, tags: ['safe', 'cat'] }] })
 
     const first = await search('derpi', ['safe', 'cat'], {
+      credentials: { sf: 'score' },
       random: true,
       limit: 2,
       showUnavailable: true,
@@ -57,6 +58,20 @@ describe('Derpibooru pagination and query parameters', () => {
     assert.equal(second.page, 1)
     assert.equal(second.first.id, '2')
     mockAgent.assertNoPendingInterceptors()
+  })
+
+  it('keeps repeated parameters and the original form encoding in URL helpers', () => {
+    const board = forSite('derpi', {
+      q: 'a +&=!~()',
+      per_page: '7',
+      key: '',
+      token: 'ignored',
+    })
+
+    assert.equal(
+      board.getTagListUrl({ limit: 2 }),
+      `${domain}${tagSearch}?q=*&page=1&q=a+%2B%26%3D%21%7E%28%29&per_page=7&key=`,
+    )
   })
 
   it('sends a properly encoded API key and defaults empty image queries to a wildcard', async () => {

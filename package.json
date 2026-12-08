@@ -20,7 +20,9 @@
     "lint": "biome check && tsc --noEmit",
     "lint:fix": "biome check --write && tsc --noEmit",
     "prebuild": "pnpm run lint",
-    "build": "tsc --build",
+    "build": "tsc --build && pnpm run build:jsbox",
+    "build:jsbox": "node scripts/build-jsbox.mjs",
+    "build:jsbox:test": "node scripts/build-jsbox-test.mjs",
     "prepublishOnly": "pnpm run build"
   },
   "keywords": [
@@ -48,6 +50,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.4.4",
     "@types/node": "^24.10.13",
+    "esbuild": "^0.27.2",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3"
   },

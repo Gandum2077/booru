@@ -3,7 +3,6 @@
  * @module Index
  */
 
-import { deprecate } from 'node:util'
 import Booru, {
   type BooruCredentials,
   type BooruRequestOptions,
@@ -11,6 +10,7 @@ import Booru, {
 import Derpibooru from './boorus/Derpibooru'
 import XmlBooru from './boorus/XmlBooru'
 import { type AnySite, BooruError, sites } from './Constants'
+import { deprecate } from './runtime/node'
 import Post from './structures/Post'
 import type SearchParameters from './structures/SearchParameters'
 import SearchResults from './structures/SearchResults'

@@ -1,0 +1,12 @@
+{
+  "info": {
+    "name": "Booru 实机测试",
+    "version": "1.0.0",
+    "types": 0
+  },
+  "settings": {
+    "theme": "auto",
+    "minOSVer": "14.0.0",
+    "minSDKVer": "2.5.0"
+  }
+}
